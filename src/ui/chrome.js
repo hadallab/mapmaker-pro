@@ -13,13 +13,12 @@ import { buildPenSnapControls } from './contour-snap.js';
 import { buildKnifeControls } from './knife-tool.js';
 import { buildScatterControls } from './scatter-tool.js';
 import { buildExtrudeControls } from './extrude-tool.js';
-import { buildRouteControls } from './route-tool.js';
 
 const TOOL_ORDER = [
   'select', 'point', 'extrude', 'sculpt', 'move', 'rotate', '|',
   'pen', 'rect', 'ellipse', 'polygon', 'knife', '|',
   'hide', 'scatter', 'animal', 'prop', '|',
-  'eyedropper', 'measure', 'route', 'block', 'pan', 'zoom'
+  'eyedropper', 'measure', 'block', 'pan', 'zoom'
 ];
 
 export function buildChrome(ed) {
@@ -383,7 +382,6 @@ function buildControlbar(ed) {
       );
     }
     if (st.tool === 'extrude') bar.append(...buildExtrudeControls(ed));
-    if (st.tool === 'route') bar.append(...buildRouteControls(ed));
     if (st.tool === 'sculpt') bar.append(...buildSculptControls(ed));
     if (st.tool === 'knife') bar.append(...buildKnifeControls(ed));
     if (st.tool === 'scatter') bar.append(...buildScatterControls(ed));

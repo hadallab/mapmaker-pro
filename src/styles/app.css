@@ -725,16 +725,3 @@ input[type="range"] { flex: 1; accent-color: var(--accent); height: 4px; }
   background: var(--bg1);
   border-top: 1px solid var(--line);
 }
-.cb-select {
-  height: 24px;
-  padding: 0 6px;
-  border-radius: 4px;
-  border: 1px solid var(--line2);
-  background: var(--bg2);
-  color: var(--text);
-  font-size: 11px;
-  outline: none;
-}
-.cb-select:hover, .cb-select:focus {
-  border-color: var(--accent);
-}

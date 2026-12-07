@@ -18,7 +18,6 @@ import {
 import { KNIFE_TOOL_DEF, createKnifeTool } from './knife-tool.js';
 import { SCATTER_TOOL_DEF, createScatterTool } from './scatter-tool.js';
 import { EXTRUDE_TOOL_DEF, createExtrudeTool } from './extrude-tool.js';
-import { ROUTE_TOOL_DEF, createRouteTool } from './route-tool.js';
 import {
   findCoincidentVertices,
   findCoincidentEdges,
@@ -69,7 +68,6 @@ export const TOOL_DEFS = {
     title: 'Measure', key: 'U', icon: 'ruler',
     help: 'Drag to measure distance and angle. The preview animal chosen in Assets is drawn at true size at the end point to check whether it fits a passage.'
   },
-  route: ROUTE_TOOL_DEF,
   block: {
     title: 'Napoleon block', key: 'B', icon: 'block',
     help: 'Click to place a Napoleon wrasse sand block (78 x 78 game units, editor only). Next to a block it snaps edge to edge; Ctrl places freely. ' +
@@ -1134,7 +1132,6 @@ export function createTools(ed) {
   };
 
   tools.extrude = createExtrudeTool(ed);
-  tools.route = createRouteTool(ed);
   tools.sculpt = createSculptTool(ed);
   tools.knife = createKnifeTool(ed);
   tools.scatter = createScatterTool(ed);
