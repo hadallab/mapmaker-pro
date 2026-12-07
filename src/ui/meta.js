@@ -187,6 +187,7 @@ export class EditorMeta {
     this.names = new Map();
     this.groupOf = new Map();
     this.twins = new Map();
+    this.twinArchive = new Map();
     this.symmetry = 'off';
     this.reference = null;
     this.referenceImage = null;
@@ -205,6 +206,8 @@ export class EditorMeta {
   name(o) { return this.names.get(o.uid) || null; }
   setName(o, name) {
     if (name) this.names.set(o.uid, name.slice(0, 80)); else this.names.delete(o.uid);
+    this.ed.state.dirty = true;
+    this.ed.emit('file');
     this.ed.emit('meta');
   }
 
@@ -213,10 +216,14 @@ export class EditorMeta {
     if (objs.length < 2) return;
     const gid = this.nextGroup++;
     for (const o of objs) this.groupOf.set(o.uid, gid);
+    this.ed.state.dirty = true;
+    this.ed.emit('file');
     this.ed.emit('meta');
   }
   ungroup(objs) {
     for (const o of objs) this.groupOf.delete(o.uid);
+    this.ed.state.dirty = true;
+    this.ed.emit('file');
     this.ed.emit('meta');
   }
   members(gid) {
@@ -294,6 +301,8 @@ export class EditorMeta {
       const twin = doc.get(twinUid);
       if (!obj) {
         if (twin) doc.remove(twin);
+        this.twinArchive.set(uid, twinUid);
+        this.twinArchive.set(twinUid, uid);
         this.twins.delete(uid); this.twins.delete(twinUid);
         continue;
       }
@@ -306,8 +315,37 @@ export class EditorMeta {
     }
   }
 
+  syncTwins(reason) {
+    if (reason === 'load') { this.twinArchive.clear(); return; }
+    const doc = this.ed.doc;
+    if (!doc) return;
+    // Restore archived twin links when Undo brings both objects back into the document.
+    for (const [a, b] of [...this.twinArchive.entries()]) {
+      if (doc.get(a) && doc.get(b) && !this.twins.has(a) && !this.twins.has(b)) {
+        this.twins.set(a, b);
+        this.twins.set(b, a);
+        this.twinArchive.delete(a);
+        this.twinArchive.delete(b);
+      }
+    }
+    // Archive active twin links if Undo/Redo removed either side.
+    for (const [a, b] of [...this.twins.entries()]) {
+      if (!doc.get(a) || !doc.get(b)) {
+        this.twinArchive.set(a, b);
+        this.twinArchive.set(b, a);
+        this.twins.delete(a);
+        this.twins.delete(b);
+      }
+    }
+  }
+
   unlinkTwins(objs) {
-    for (const o of objs) { const t = this.twins.get(o.uid); if (t != null) { this.twins.delete(t); this.twins.delete(o.uid); } }
+    for (const o of objs) {
+      const t = this.twins.get(o.uid);
+      if (t != null) { this.twins.delete(t); this.twins.delete(o.uid); }
+      const at = this.twinArchive.get(o.uid);
+      if (at != null) { this.twinArchive.delete(at); this.twinArchive.delete(o.uid); }
+    }
     this.ed.emit('meta');
   }
 

@@ -5,6 +5,7 @@ import { LAYERS } from '../engine/layers.js';
 import { icon } from './icons.js';
 import { simplifyRing, simplifyToCount, allocatePointBudget, bounds } from '../engine/geometry.js';
 import { host } from './host.js';
+import { TOOL_DEFS } from './tools.js';
 
 export function modal({ title, body, buttons, wide = false, onKey, onOpen, captureKeys }) {
   return new Promise(resolve => {
@@ -243,32 +244,15 @@ export function importNotes(name, notes) {
 }
 
 export function shortcuts(ed) {
+  const toolRows = Object.entries(TOOL_DEFS)
+    .filter(([, d]) => d.key)
+    .map(([id, d]) => [d.title, id === 'pan' ? `${d.key} or hold Space` : d.key]);
   const groups = [
-    ['Tools', [
-      ['Selection', 'O'],
-      ['Point selection', 'P'],
-      ['Sculpt brush', 'S'],
-      ['Move', 'M'],
-      ['Rotate', 'T'],
-      ['Draw points', 'D'],
-      ['Rectangle', 'R'],
-      ['Ellipse', 'E'],
-      ['Regular polygon', 'N'],
-      ['Knife', 'K'],
-      ['Hide space', 'H'],
-      ['Scatter brush', 'F'],
-      ['Preview animal', 'A'],
-      ['Prop', 'X'],
-      ['Eyedropper', 'I'],
-      ['Measure', 'U'],
-      ['Napoleon block', 'B'],
-      ['Pan', 'V or hold Space'],
-      ['Zoom', 'Z']
-    ]],
+    ['Tools', toolRows],
     ['Canvas', [
       ['Pan', 'Wheel / middle drag'],
       ['Zoom', 'Ctrl + wheel'],
-      ['Nudge 0.1 unit / 1 unit', 'Arrows / Shift+Arrows'],
+      ['Nudge 0.01 u / 0.1 u / 1 u', 'Alt+Arrows / Arrows / Shift+Arrows'],
       ['Constrain, square, 15 deg', 'Shift'],
       ['From centre / duplicate drag', 'Alt'],
       ['Finish polygon', 'Enter or double-click'],

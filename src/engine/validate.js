@@ -4,7 +4,7 @@
 //  info    - geometry hygiene that matters for physics but is accepted by both tools
 
 import { LAYER_BY_ID, KIND_BY_TYPE, TEXTURED_TYPES } from './layers.js';
-import { bounds, signedArea, selfIntersections, finite } from './geometry.js';
+import { bounds, signedArea, selfIntersections, finite, pointInPolygon } from './geometry.js';
 import { objectBounds } from './document.js';
 import { untangle } from './shapes.js';
 import { removeSpikes } from './spikes.js';
@@ -202,6 +202,41 @@ export function validate(doc, catalog) {
         a.obj,
         'sortHideSpacesByOpacity'
       );
+    }
+  }
+
+  // Nested Water polygons (tester/physics risk): flag any Wat completely contained in another Wat.
+  const waters = (doc.layers.water || []).filter(o => o?.points?.length >= 3);
+  if (waters.length > 1) {
+    const wMeta = waters.map(o => ({ obj: o, box: bounds(o.points), area: Math.abs(signedArea(o.points)) }));
+    for (let i = 0; i < wMeta.length; i++) {
+      const inner = wMeta[i];
+      if (inner.area <= 0) continue;
+      for (let j = 0; j < wMeta.length; j++) {
+        if (i === j) continue;
+        const outer = wMeta[j];
+        if (outer.area < inner.area) continue;
+        if (
+          inner.box.x < outer.box.x - 1e-4 ||
+          inner.box.y < outer.box.y - 1e-4 ||
+          inner.box.x + inner.box.width > outer.box.x + outer.box.width + 1e-4 ||
+          inner.box.y + inner.box.height > outer.box.y + outer.box.height + 1e-4
+        ) continue;
+        const pts = inner.obj.points;
+        let allInside = true;
+        for (let k = 0; k < pts.length; k++) {
+          if (!pointInPolygon(pts[k].x, pts[k].y, outer.obj.points)) { allInside = false; break; }
+        }
+        if (allInside) {
+          add(
+            'warning',
+            'nested-water',
+            'Water polygon is nested inside another Water polygon; nested water can break physics or rendering in map testers',
+            inner.obj
+          );
+          break;
+        }
+      }
     }
   }
 

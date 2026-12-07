@@ -2,6 +2,7 @@
 
 import { LAYERS, LAYER_BY_ID, KIND_BY_TYPE, TEXTURED_TYPES } from '../engine/layers.js';
 import { signedArea, hexToInt } from '../engine/geometry.js';
+import { findSnapTarget } from '../engine/contour.js';
 import { clone } from '../engine/document.js';
 import * as ops from '../engine/ops.js';
 import * as dialogs from './dialogs.js';
@@ -255,6 +256,44 @@ export function createCommands(ed) {
           ed.select(made);
           ed.toast(`Frame cut into ${made.length} polygon${made.length === 1 ? '' : 's'}`);
         }
+      }
+    },
+    {
+      id: 'shape.snapInPlace',
+      label: 'Snap points to nearest',
+      keys: 'Shift+Q',
+      enabled: () => polys().length > 0,
+      run: () => {
+        const targets = polys();
+        const exclude = new Set(targets.map(o => o.uid));
+        const tol = 15 / Math.max(0.1, ed.renderer?.view?.zoom || 1);
+        let snapped = 0;
+        ed.edit('Snap points', () => {
+          for (const o of targets) {
+            const ptSet = ed.state.tool === 'point' && ed.state.points.get(o.uid)?.size
+              ? ed.state.points.get(o.uid)
+              : null;
+            let touched = false;
+            for (let i = 0; i < o.points.length; i++) {
+              if (ptSet && !ptSet.has(i)) continue;
+              const hit = findSnapTarget(ed.doc, o.points[i], {
+                tolerance: tol,
+                excludeUids: exclude,
+                visibleLayers: ed.state.visible,
+                snapPoints: true,
+                snapEdges: ed.state.snapEdges !== false,
+                snapGrid: false
+              });
+              if (hit && (Math.abs(hit.x - o.points[i].x) > 1e-4 || Math.abs(hit.y - o.points[i].y) > 1e-4)) {
+                if (!touched) { ed.doc.touch(o); touched = true; }
+                o.points[i].x = hit.x;
+                o.points[i].y = hit.y;
+                snapped++;
+              }
+            }
+          }
+        });
+        ed.toast(snapped ? `Snapped ${snapped} point${snapped === 1 ? '' : 's'}` : 'No nearby vertices or edges within snap range');
       }
     },
     { id: 'obj.group', label: 'Group', keys: 'Ctrl+G', enabled: many(2), run: () => { ed.meta.group(sel()); ed.toast(`Grouped ${sel().length} objects`); } },

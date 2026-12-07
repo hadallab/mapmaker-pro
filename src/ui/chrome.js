@@ -13,6 +13,7 @@ import { buildPenSnapControls } from './contour-snap.js';
 import { buildKnifeControls } from './knife-tool.js';
 import { buildScatterControls } from './scatter-tool.js';
 import { buildExtrudeControls } from './extrude-tool.js';
+import { findCoincidentVertices } from '../engine/shared-edge.js';
 
 const TOOL_ORDER = [
   'select', 'point', 'extrude', 'sculpt', 'move', 'rotate', '|',
@@ -157,7 +158,7 @@ function menuModel(ed, commands) {
     ],
     Shape: () => [
       C('shape.union'), C('shape.subtract'), C('shape.intersect'), C('shape.exclude'), C('shape.cutFrame'), '-',
-      C('shape.offset'), C('shape.smooth'), C('obj.simplify'), C('shape.bevel')
+      C('shape.offset'), C('shape.smooth'), C('obj.simplify'), C('shape.bevel'), '-', C('shape.snapInPlace')
     ],
     Mapmaker: () => [C('mm.send'), C('mm.open'), C('mm.pull'), '-', C('mm.copy'), C('mm.console')],
     View: () => [
@@ -749,16 +750,31 @@ function bindKeyboard(ed, commands) {
     }
     if (e.key.startsWith('Arrow') && ed.state.selection.size) {
       e.preventDefault();
-      const step = e.shiftKey ? 10 : 1;
+      const step = e.altKey ? 0.1 : (e.shiftKey ? 10 : 1);
       const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
       const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
       if (ed.state.tool === 'point' && ed.state.points.size) {
-        ed.edit('Nudge points', () => {
+        const seeds = [];
+        for (const [uid, set] of ed.state.points) {
+          const o = ed.doc.get(uid);
+          if (!o || KIND_BY_TYPE[o.type] !== 'poly') continue;
+          for (const i of set) seeds.push({ obj: o, index: i });
+        }
+        const linked = ed.state.sharedEdge && seeds.length
+          ? findCoincidentVertices(ed.doc, seeds, { filter: o => ed.isEditable(o) })
+          : { map: new Map(), objects: [] };
+        ed.edit(linked.objects.length ? 'Nudge shared points' : 'Nudge points', () => {
           for (const [uid, set] of ed.state.points) {
             const o = ed.doc.get(uid);
             if (!o || KIND_BY_TYPE[o.type] !== 'poly') continue;
             ed.doc.touch(o);
             for (const i of set) { o.points[i].x += dx; o.points[i].y += dy; }
+          }
+          for (const peer of linked.objects) {
+            const pSet = linked.map.get(peer.uid);
+            if (!pSet?.size) continue;
+            ed.doc.touch(peer);
+            for (const i of pSet) { peer.points[i].x += dx; peer.points[i].y += dy; }
           }
         });
       } else ed.edit('Nudge', () => ops.translate(ed.doc, ed.selected(), dx, dy));

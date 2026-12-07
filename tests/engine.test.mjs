@@ -1916,3 +1916,50 @@ test('shared-edge.js: coincident vertices, shared edges, and seam detection', ()
   assert.equal(seams.length, 1);
   assert.equal(seams[0].peer.uid, bg.uid);
 });
+
+test('v1.1.2 regressions: nested-water check, symmetry Undo twin restore, and metadata dirty flag', () => {
+  // 1. Nested Water polygon warning in validate()
+  const doc = new MapDocument({ width: 40, height: 40 });
+  const tx0 = doc.begin('seed nested water');
+  doc.add(createObject('Wat', 'water', { points: rectPts(0, 0, 400, 400) }));
+  doc.add(createObject('Wat', 'water', { points: rectPts(50, 50, 120, 120) }));
+  tx0.commit();
+  const issues = validate(doc, catalog);
+  assert.ok(issues.some(i => i.code === 'nested-water'), 'nested water should emit warning');
+
+  // 2. Symmetry Undo restores twin link + setName/group mark document dirty
+  const fakeEd = {
+    doc: new MapDocument({ width: 40, height: 40 }),
+    state: { dirty: false },
+    emit() {},
+    requestRender() {}
+  };
+  const meta = new EditorMeta(fakeEd);
+  fakeEd.doc.beforeCommit = (before, label) => meta.beforeCommit(before, label);
+  fakeEd.doc.on(reason => meta.syncTwins(reason));
+  meta.setSymmetry('h');
+
+  const t1 = fakeEd.doc.begin('add rock');
+  const rock = fakeEd.doc.add(createObject('Ter', 'terrains', { points: rectPts(20, 20, 60, 60) }));
+  t1.commit();
+  assert.equal(fakeEd.doc.layers.terrains.length, 2);
+  const twinUid = meta.twins.get(rock.uid);
+  assert.ok(twinUid != null, 'twin created');
+
+  // Delete one side -> both removed, then Undo -> both AND twin link restored
+  const t2 = fakeEd.doc.begin('delete rock');
+  fakeEd.doc.remove(rock);
+  t2.commit();
+  assert.equal(fakeEd.doc.layers.terrains.length, 0);
+  fakeEd.doc.history.undo();
+  assert.equal(fakeEd.doc.layers.terrains.length, 2);
+  assert.equal(meta.twins.get(rock.uid), twinUid, 'twin link restored after Undo');
+
+  // Metadata edits mark state.dirty = true
+  fakeEd.state.dirty = false;
+  meta.setName(rock, 'Left Pillar');
+  assert.equal(fakeEd.state.dirty, true);
+  fakeEd.state.dirty = false;
+  meta.group([rock, fakeEd.doc.get(twinUid)]);
+  assert.equal(fakeEd.state.dirty, true);
+});

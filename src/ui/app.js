@@ -118,6 +118,7 @@ export class Editor {
     }
     this.state.dirty = this.doc.revision !== this.state.savedRevision && reason !== 'load';
     if (reason === 'load') this.state.savedRevision = this.doc.revision;
+    this.meta?.syncTwins?.(reason);
     this.scheduleValidation();
     this.requestRender();
     this.emit('doc', reason);
@@ -156,6 +157,12 @@ export class Editor {
     if (!this.state.visible.has(id) || this.state.locked.has(id)) return false;
     if (this.state.isolate) return id === this.state.activeLayer;
     if (LAYER_BY_ID[id].helper) return id === this.state.activeLayer;
+    return true;
+  }
+
+  isEditable(o) {
+    if (!o || !this.layerInteractive(o.layerId)) return false;
+    if (this.meta?.isHidden?.(o.uid)) return false;
     return true;
   }
 
