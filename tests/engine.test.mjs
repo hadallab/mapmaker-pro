@@ -19,6 +19,9 @@ import {
   makeBrighter
 } from '../src/engine/geometry.js';
 import { booleanOp, bridgeHole } from '../src/engine/shapes.js';
+import { edgeOutwardNormal, extrudePolygonEdge, pickExtrudeEdge } from '../src/engine/extrude.js';
+import { findCoincidentVertices, findCoincidentEdges, findSharedEdgesForObjects } from '../src/engine/shared-edge.js';
+import { buildRouteGrid, findSwimRoute, compareRoutes } from '../src/engine/route.js';
 import { bakeSkyGradient, bakeSkyInDoc, skyBakeGroups } from '../src/engine/bake.js';
 import {
   THIN_SKY_MIN_PX,
@@ -1859,4 +1862,105 @@ test('Cu current direction matches official Mapmaker (0=right, 90=down, 180=left
   // 4. DPM export preserves Cu settings unchanged
   const exported = exportMap(doc).screenObjects.find(o => o.type === 'Cu');
   assert.deepEqual(exported.settings, { angle: -135, strength: 50 });
+});
+
+test('extrude.js: outward normal, perpendicular/free extrusion, and edge picking', () => {
+  const sq = rectPts(0, 0, 100, 100);
+  // Right edge is index 1: (100,0) -> (100,100)
+  const nRight = edgeOutwardNormal(sq, 1);
+  assert.ok(Math.abs(nRight.x - 1) < 1e-6 && Math.abs(nRight.y) < 1e-6);
+
+  const ext = extrudePolygonEdge(sq, 1, { x: 40, y: 15 }, { lockNormal: true });
+  assert.ok(ext);
+  assert.equal(ext.points.length, 6);
+  assert.deepEqual(ext.newIndices, [2, 3]);
+  assert.deepEqual(ext.aPrime, { x: 140, y: 0 });
+  assert.deepEqual(ext.bPrime, { x: 140, y: 100 });
+  assert.deepEqual(selfIntersections(ext.points), []);
+
+  // Free angle pull
+  const free = extrudePolygonEdge(sq, 1, { x: 30, y: 20 }, { lockNormal: false });
+  assert.deepEqual(free.aPrime, { x: 130, y: 20 });
+  assert.deepEqual(free.bPrime, { x: 130, y: 120 });
+
+  // Tiny drag returns null
+  assert.equal(extrudePolygonEdge(sq, 1, { x: 0.1, y: 0.1 }), null);
+
+  // Edge picking prioritizes preferred selection
+  const a = createObject('Ter', 'terrains', { points: rectPts(0, 0, 100, 100) });
+  const b = createObject('Bg', 'background-terrains', { points: rectPts(100, 0, 100, 100) });
+  const hit = pickExtrudeEdge([a], [b], { x: 100, y: 50 }, 5);
+  assert.equal(hit.obj, a);
+  assert.equal(hit.edgeIndex, 1);
+});
+
+test('shared-edge.js: coincident vertices, shared edges, and seam detection', () => {
+  const doc = new MapDocument({ width: 40, height: 40 });
+  const tx = doc.begin('seed shared');
+  const ter = doc.add(createObject('Ter', 'terrains', { points: rectPts(0, 0, 100, 100) }));
+  const bg = doc.add(createObject('Bg', 'background-terrains', { points: rectPts(100, 0, 100, 100), opacity: 0.6 }));
+  tx.commit();
+
+  // Vertex (100, 0) is index 1 on ter and index 0 on bg
+  const linked = findCoincidentVertices(doc, [{ obj: ter, index: 1 }]);
+  assert.equal(linked.objects.length, 1);
+  assert.equal(linked.objects[0].uid, bg.uid);
+  assert.deepEqual([...linked.map.get(bg.uid)], [0]);
+
+  // Shared vertical edge (100,0)-(100,100) is edge 1 on ter and edge 3 on bg (reversed)
+  const edges = findCoincidentEdges(doc, ter, 1);
+  assert.equal(edges.length, 1);
+  assert.equal(edges[0].obj.uid, bg.uid);
+  assert.equal(edges[0].edgeIndex, 3);
+
+  const seams = findSharedEdgesForObjects(doc, [ter]);
+  assert.equal(seams.length, 1);
+  assert.equal(seams[0].peer.uid, bg.uid);
+});
+
+test('route.js: clearance field, body-width pathfinding, bottleneck detection, and route comparison', () => {
+  // Build a 400x200 water arena with a central rock divider leaving:
+  // - Top passage: y in [0..90] -> 90 px wide (fits 44 px shark easily)
+  // - Bottom passage: y in [165..200] -> 35 px wide (blocks 44 px shark!)
+  const doc = new MapDocument({ width: 40, height: 20 });
+  const tx = doc.begin('seed route');
+  doc.add(createObject('Wat', 'water', { points: rectPts(0, 0, 400, 200) }));
+  doc.add(createObject('Ter', 'terrains', { points: rectPts(170, 90, 60, 75) }));
+  tx.commit();
+
+  const grid = buildRouteGrid(doc, { maxDim: 100 });
+  assert.ok(grid.cols > 0 && grid.rows > 0);
+
+  // Route A goes through the wide top passage
+  const resWide = findSwimRoute(grid, { x: 40, y: 45 }, { x: 360, y: 45 }, { bodyWidthPx: 44 });
+  assert.equal(resWide.status, 'ok');
+  assert.equal(resWide.blocked, false);
+  assert.ok(resWide.lengthUnits > 28 && resWide.lengthUnits < 40);
+  assert.ok(resWide.minWidthPx >= 40);
+
+  // Close the top passage too so only the narrow 35 px bottom gap remains
+  const tx2 = doc.begin('narrow only');
+  doc.add(createObject('Ter', 'terrains', { points: rectPts(170, 0, 60, 165) }));
+  tx2.commit();
+  const gridNarrow = buildRouteGrid(doc, { maxDim: 100 });
+
+  // Small fish (20 px) passes; XL whale (72 px) is blocked and reports bottleneck
+  const smallPass = findSwimRoute(gridNarrow, { x: 40, y: 180 }, { x: 360, y: 180 }, { bodyWidthPx: 20 });
+  assert.equal(smallPass.status, 'ok');
+
+  const whaleBlocked = findSwimRoute(gridNarrow, { x: 40, y: 180 }, { x: 360, y: 180 }, { bodyWidthPx: 72 });
+  assert.equal(whaleBlocked.status, 'blocked');
+  assert.equal(whaleBlocked.blocked, true);
+  assert.ok(whaleBlocked.bottleneck && whaleBlocked.minWidthPx < 72);
+
+  // compareRoutes produces length delta
+  const cmp = compareRoutes(
+    grid,
+    { start: { x: 40, y: 45 }, goal: { x: 360, y: 45 } },
+    { start: { x: 40, y: 180 }, goal: { x: 360, y: 45 } },
+    { bodyWidthPx: 40 }
+  );
+  assert.equal(cmp.a.status, 'ok');
+  assert.equal(cmp.b.status, 'ok');
+  assert.ok(cmp.summary && cmp.summary.shorter === 'A');
 });

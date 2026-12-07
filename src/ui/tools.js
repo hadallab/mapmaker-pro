@@ -17,6 +17,13 @@ import {
 } from './contour-snap.js';
 import { KNIFE_TOOL_DEF, createKnifeTool } from './knife-tool.js';
 import { SCATTER_TOOL_DEF, createScatterTool } from './scatter-tool.js';
+import { EXTRUDE_TOOL_DEF, createExtrudeTool } from './extrude-tool.js';
+import { ROUTE_TOOL_DEF, createRouteTool } from './route-tool.js';
+import {
+  findCoincidentVertices,
+  findCoincidentEdges,
+  findSharedEdgesForObjects
+} from '../engine/shared-edge.js';
 
 const polyLayer = layer => layer && layer.kind === 'poly';
 const shapeLayer = layer => layer && (layer.kind === 'poly' || layer.kind === 'rect');
@@ -30,8 +37,9 @@ export const TOOL_DEFS = {
   },
   point: {
     title: 'Point selection', key: 'P', icon: 'point',
-    help: 'Drag vertices. Shift adds to the point selection. Double-click an edge to insert a point. Delete removes points (minimum 3).'
+    help: 'Drag vertices (Shared Edge keeps adjacent seams flush). Shift adds to selection. Double-click an edge to insert a point. Delete removes points (min 3).'
   },
+  extrude: EXTRUDE_TOOL_DEF,
   sculpt: SCULPT_TOOL_DEF,
   move: { title: 'Move', key: 'M', icon: 'move', help: 'Drag anywhere to move the selection. Shift constrains to an axis.' },
   rotate: {
@@ -61,6 +69,7 @@ export const TOOL_DEFS = {
     title: 'Measure', key: 'U', icon: 'ruler',
     help: 'Drag to measure distance and angle. The preview animal chosen in Assets is drawn at true size at the end point to check whether it fits a passage.'
   },
+  route: ROUTE_TOOL_DEF,
   block: {
     title: 'Napoleon block', key: 'B', icon: 'block',
     help: 'Click to place a Napoleon wrasse sand block (78 x 78 game units, editor only). Next to a block it snaps edge to edge; Ctrl places freely. ' +
@@ -526,9 +535,18 @@ export function createTools(ed) {
   }
 
   function insertPoint(edge) {
-    ed.edit('Add point', () => {
+    const sharedOn = !!ed.state.sharedEdge && KIND_BY_TYPE[edge.o.type] === 'poly';
+    const edgeIdx = edge.index - 1;
+    const peers = sharedOn
+      ? findCoincidentEdges(ed.doc, edge.o, edgeIdx, { filter: o => ed.isEditable(o) })
+      : [];
+    ed.edit(peers.length ? 'Add shared point' : 'Add point', () => {
       ed.doc.touch(edge.o);
       edge.o.points.splice(edge.index, 0, { x: edge.at.x, y: edge.at.y });
+      for (const peer of peers) {
+        ed.doc.touch(peer.obj);
+        peer.obj.points.splice(peer.insertIndex, 0, { x: edge.at.x, y: edge.at.y });
+      }
     });
     ed.state.points.set(edge.o.uid, new Set([edge.index]));
     ed.emit('selection');
@@ -565,18 +583,43 @@ export function createTools(ed) {
       if (edge) insertPoint(edge);
     },
     startPointDrag(e, hit) {
-      const targets = [...ed.state.points.keys()].map(uid => ed.doc.get(uid)).filter(Boolean);
-      const session = beginSession('Move points', targets);
+      const primary = [...ed.state.points.keys()].map(uid => ed.doc.get(uid)).filter(Boolean);
+      const pointMap = new Map();
+      const seeds = [];
+      for (const o of primary) {
+        const set = ed.state.points.get(o.uid);
+        if (!set?.size) continue;
+        pointMap.set(o.uid, new Set(set));
+        if (KIND_BY_TYPE[o.type] === 'poly') {
+          for (const i of set) seeds.push({ obj: o, index: i });
+        }
+      }
+      const allTargets = [...primary];
+      const seenUids = new Set(primary.map(o => o.uid));
+      let sharedCount = 0;
+      if (ed.state.sharedEdge && seeds.length) {
+        const linked = findCoincidentVertices(ed.doc, seeds, { filter: o => ed.isEditable(o) });
+        for (const peer of linked.objects) {
+          const pSet = linked.map.get(peer.uid);
+          if (!pSet?.size) continue;
+          sharedCount += pSet.size;
+          if (!seenUids.has(peer.uid)) { allTargets.push(peer); seenUids.add(peer.uid); }
+          const existing = pointMap.get(peer.uid) || new Set();
+          for (const idx of pSet) existing.add(idx);
+          pointMap.set(peer.uid, existing);
+        }
+      }
+      const session = beginSession(sharedCount ? 'Move shared points' : 'Move points', allTargets);
       const start = { x: hit.o.points[hit.i].x, y: hit.o.points[hit.i].y };
-      const exclude = new Set(targets.map(t => t.uid));
+      const exclude = new Set(allTargets.map(t => t.uid));
       this.drag = {
         move: ev => {
           const p = snap(ev.w, { exclude });
           let dx = p.x - start.x, dy = p.y - start.y;
           if (ev.shift) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
           session.reset();
-          for (const o of targets) {
-            const set = ed.state.points.get(o.uid);
+          for (const o of allTargets) {
+            const set = pointMap.get(o.uid);
             if (!set) continue;
             if (KIND_BY_TYPE[o.type] === 'rect') {
               const i = [...set][0];
@@ -629,7 +672,30 @@ export function createTools(ed) {
       }
     },
     cancel() { this.drag?.cancel(); this.drag = null; this.marquee = null; ed.requestRender(); },
-    overlay(ctx, r) { drawMarquee(ctx, this.marquee); drawSnapMark(ctx, r, this.snapMark); },
+    overlay(ctx, r) {
+      if (ed.state.sharedEdge) {
+        const sel = ed.selected();
+        if (sel.length) {
+          const seams = findSharedEdgesForObjects(ed.doc, sel, { filter: o => ed.isEditable(o) });
+          if (seams.length) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            for (const s of seams) {
+              const a = r.toScreen(s.a.x, s.a.y);
+              const b = r.toScreen(s.b.x, s.b.y);
+              ctx.moveTo(a.x, a.y);
+              ctx.lineTo(b.x, b.y);
+            }
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+      }
+      drawMarquee(ctx, this.marquee);
+      drawSnapMark(ctx, r, this.snapMark);
+    },
     deactivate() { ed.state.points.clear(); this.hover = null; }
   };
 
@@ -813,6 +879,7 @@ export function createTools(ed) {
       const info = ed.catalog.animalByLevel.get(animal.fLevel);
       const size = info ? spriteSize(animal, ed.catalog) : null;
       const at = this.b || this.hoverW;
+      let animalLabelY = null;
       if (at && info) {
         r.worldTransform();
         ctx.save(); ctx.globalAlpha = 0.6;
@@ -820,7 +887,8 @@ export function createTools(ed) {
         ctx.restore();
         r.screenTransform();
         const s = r.toScreen(at.x, at.y);
-        label(ctx, `${info.name} ${(size.width / 10).toFixed(2)} x ${(size.height / 10).toFixed(2)} u`, s.x + 14, s.y - 26);
+        animalLabelY = s.y - Math.max(30, size.height * r.view.zoom / 2 + 14);
+        label(ctx, `${info.name} ${(size.width / 10).toFixed(2)} x ${(size.height / 10).toFixed(2)} u`, s.x + 14, animalLabelY);
       }
       if (!this.a || !this.b) return;
       const p = r.toScreen(this.a.x, this.a.y), q = r.toScreen(this.b.x, this.b.y);
@@ -837,7 +905,9 @@ export function createTools(ed) {
         const need = Math.max(size.width, size.height) / 10;
         text += dist >= need ? `   ${info.name} fits (${need.toFixed(2)} u)` : `   narrower than ${info.name} (${need.toFixed(2)} u)`;
       }
-      label(ctx, text, (p.x + q.x) / 2 + 10, (p.y + q.y) / 2 - 10);
+      let my = (p.y + q.y) / 2 + 22;
+      if (animalLabelY != null && Math.abs(my - animalLabelY) < 24) my = Math.max(p.y, q.y) + 24;
+      label(ctx, text, (p.x + q.x) / 2 + 10, my);
     },
     deactivate() { this.a = this.b = this.hoverW = null; }
   };
@@ -1063,6 +1133,8 @@ export function createTools(ed) {
     overlay(ctx) { drawMarquee(ctx, this.marquee); }
   };
 
+  tools.extrude = createExtrudeTool(ed);
+  tools.route = createRouteTool(ed);
   tools.sculpt = createSculptTool(ed);
   tools.knife = createKnifeTool(ed);
   tools.scatter = createScatterTool(ed);

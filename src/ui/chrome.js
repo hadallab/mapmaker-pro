@@ -12,12 +12,14 @@ import { buildSculptControls } from './sculpt-tool.js';
 import { buildPenSnapControls } from './contour-snap.js';
 import { buildKnifeControls } from './knife-tool.js';
 import { buildScatterControls } from './scatter-tool.js';
+import { buildExtrudeControls } from './extrude-tool.js';
+import { buildRouteControls } from './route-tool.js';
 
 const TOOL_ORDER = [
-  'select', 'point', 'sculpt', 'move', 'rotate', '|',
+  'select', 'point', 'extrude', 'sculpt', 'move', 'rotate', '|',
   'pen', 'rect', 'ellipse', 'polygon', 'knife', '|',
   'hide', 'scatter', 'animal', 'prop', '|',
-  'eyedropper', 'measure', 'block', 'pan', 'zoom'
+  'eyedropper', 'measure', 'route', 'block', 'pan', 'zoom'
 ];
 
 export function buildChrome(ed) {
@@ -369,6 +371,19 @@ function buildControlbar(ed) {
       chip.addEventListener('click', () => ed.emit('show-assets', kind));
       bar.append(chip);
     }
+    if (st.tool === 'point') {
+      bar.append(
+        h('span', { class: 'cb-sep' }),
+        toggle({
+          checked: !!st.sharedEdge,
+          label: 'Shared edge',
+          title: 'Move coincident vertices and insert points on adjacent polygons together with zero gaps',
+          onChange: v => { st.sharedEdge = v; ed.requestRender(); }
+        })
+      );
+    }
+    if (st.tool === 'extrude') bar.append(...buildExtrudeControls(ed));
+    if (st.tool === 'route') bar.append(...buildRouteControls(ed));
     if (st.tool === 'sculpt') bar.append(...buildSculptControls(ed));
     if (st.tool === 'knife') bar.append(...buildKnifeControls(ed));
     if (st.tool === 'scatter') bar.append(...buildScatterControls(ed));
@@ -524,7 +539,7 @@ function buildMinimap(ed) {
     if (!ed.state.minimap) return;
     const dpr = window.devicePixelRatio || 1;
     const { w, h: hh, k } = size();
-    if (c.width !== w * dpr) { c.width = w * dpr; c.height = hh * dpr; c.style.width = w + 'px'; c.style.height = hh + 'px'; }
+    if (c.width !== w * dpr || c.height !== hh * dpr) { c.width = w * dpr; c.height = hh * dpr; c.style.width = w + 'px'; c.style.height = hh + 'px'; }
     const tp = !!(ed.state.testerPreview || ed.state.view?.testerPreview);
     const key = w + 'x' + hh + ':' + [...ed.state.visible].join() + ':' + tp;
     if (!cache || cacheRev !== ed.doc.revision || cacheKey !== key) {

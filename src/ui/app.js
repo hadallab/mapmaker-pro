@@ -61,6 +61,7 @@ export class Editor {
       snapGrid: false,
       snapPoints: true,
       snapEdges: true,
+      sharedEdge: true,
       gridStep: 10,
       keepInWorld: true,
       smartGuides: true,
