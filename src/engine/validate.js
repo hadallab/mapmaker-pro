@@ -170,29 +170,37 @@ export function validate(doc, catalog) {
 
   const hides = doc.layers['hide-spaces'] || [];
   if (hides.length > 1) {
-    const entries = hides.map((obj, index) => ({
-      obj,
-      index,
-      opacity: obj.opacity ?? 1,
-      above: Boolean(catalog.hideSpaceById.get(obj.hSType)?.above),
-      b: objectBounds(obj, catalog)
-    }));
+    const entries = hides.map((obj, index) => {
+      const b = objectBounds(obj, catalog);
+      return {
+        obj,
+        index,
+        opacity: obj.opacity ?? 1,
+        above: Boolean(catalog.hideSpaceById.get(obj.hSType)?.above),
+        x0: b.x,
+        x1: b.x + b.width,
+        y0: b.y,
+        y1: b.y + b.height
+      };
+    });
+    // Sweep along X so overlapping pairs are tested locally rather than O(n^2).
+    const sorted = entries.slice().sort((a, b) => a.x0 - b.x0);
     const flagged = new Set();
-    for (let i = 1; i < entries.length; i++) {
-      const a = entries[i];
-      if (a.opacity >= 1) continue;
-      for (let j = 0; j < i; j++) {
-        const b = entries[j];
-        if (b.above && b.opacity === 1) continue;
-        if (a.opacity >= b.opacity) continue;
-        if (a.b.x < b.b.x + b.b.width && a.b.x + a.b.width > b.b.x &&
-            a.b.y < b.b.y + b.b.height && a.b.y + a.b.height > b.b.y) {
-          flagged.add(a);
-          break;
-        }
+    for (let i = 0; i < sorted.length; i++) {
+      const u = sorted[i];
+      for (let j = i + 1; j < sorted.length; j++) {
+        const v = sorted[j];
+        if (v.x0 >= u.x1) break;
+        if (u.y0 >= v.y1 || v.y0 >= u.y1) continue;
+        const later = u.index > v.index ? u : v;
+        const earlier = later === u ? v : u;
+        if (later.opacity >= 1 || flagged.has(later)) continue;
+        if (earlier.above && earlier.opacity === 1) continue;
+        if (later.opacity < earlier.opacity) flagged.add(later);
       }
     }
-    for (const a of flagged) {
+    const orderedFlagged = [...flagged].sort((a, b) => a.index - b.index);
+    for (const a of orderedFlagged) {
       const pct = Math.round(a.opacity * 100);
       const name = catalog.hideSpaceById.get(a.obj.hSType)?.name || `#${a.obj.hSType}`;
       add(

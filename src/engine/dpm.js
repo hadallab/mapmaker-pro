@@ -180,6 +180,11 @@ function readObject(src, notes) {
 
   const kind = KIND_BY_TYPE[type];
   const obj = { type, layerId, sourceId: src.id };
+  if (src.scale !== undefined) notes.push(`${type} #${src.id}: non-native "scale" field is not preserved in native DPM export`);
+  if (src.zIndex !== undefined) notes.push(`${type} #${src.id}: non-native "zIndex" field is not preserved in native DPM export`);
+  if (src.opacity !== undefined && type !== 'Bg' && type !== 'H') {
+    notes.push(`${type} #${src.id}: non-native "opacity" field on ${type} is not preserved in native DPM export`);
+  }
   if (kind === 'poly') {
     obj.points = readPoints(src.points);
     if (type === 'Ter' || type === 'Bg' || type === 'C' || type === 'Air') {

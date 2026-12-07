@@ -116,8 +116,11 @@ async function main() {
       fs.writeFileSync(path.join(outDir, name + '-official.png'), PNG.sync.write(ca));
       fs.writeFileSync(path.join(outDir, name + '-mmp.png'), PNG.sync.write(cb));
       fs.writeFileSync(path.join(outDir, name + '-diff.png'), PNG.sync.write(diff));
-      report.push({ map: path.basename(file), size: `${w}x${hh}`, differingPixels: bad, ratio: +(ratio * 100).toFixed(3) + '%' });
-      console.log(name, path.basename(file), `${w}x${hh}`, 'differing pixels', bad, (ratio * 100).toFixed(3) + '%');
+      const maxRatio = 0.05;
+      const passed = ratio <= maxRatio;
+      report.push({ map: path.basename(file), size: `${w}x${hh}`, differingPixels: bad, ratio: +(ratio * 100).toFixed(3) + '%', maxRatio: +(maxRatio * 100) + '%', passed });
+      console.log(name, path.basename(file), `${w}x${hh}`, 'differing pixels', bad, (ratio * 100).toFixed(3) + '%', passed ? 'OK' : 'FAIL');
+      if (!passed) process.exitCode = 1;
     }
   } finally {
     await browser.close();

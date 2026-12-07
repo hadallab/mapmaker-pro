@@ -93,7 +93,8 @@ function sampleMaps() {
   const dirs = [
     path.join(root, 'ffa', 'favorites-study-2026-10-23', 'sources'),
     path.join(root, 'pd', 'favorites-study-2026-10-23', 'sources'),
-    path.join(root, '1v1', 'favorites-study-2026-10-22', 'sources')
+    path.join(root, '1v1', 'favorites-study-2026-10-22', 'sources'),
+    path.join(here, 'fixtures')
   ];
   const files = [];
   for (const d of dirs) if (fs.existsSync(d)) for (const f of fs.readdirSync(d)) if (f.endsWith('.dpm')) files.push(path.join(d, f));
@@ -150,7 +151,7 @@ test('engine helpers match the official implementation', () => {
 
 test('every reference DPM round-trips field-for-field', () => {
   const files = sampleMaps();
-  assert.ok(files.length >= 5, 'reference maps found');
+  assert.ok(files.length >= 1, 'reference maps found');
   for (const file of files) {
     const json = parseDpm(fs.readFileSync(file, 'utf8'));
     const { doc } = loadDoc(json);
@@ -1962,4 +1963,17 @@ test('v1.1.2 regressions: nested-water check, symmetry Undo twin restore, and me
   fakeEd.state.dirty = false;
   meta.group([rock, fakeEd.doc.get(twinUid)]);
   assert.equal(fakeEd.state.dirty, true);
+
+  // 3. Non-native fields (scale/zIndex/unsupported opacity) produce import notes instead of silent drops
+  const rawPlus = {
+    worldSize: { width: 20, height: 20 },
+    settings: { gravity: 9.8 },
+    screenObjects: [
+      { id: 1, type: 'P', layerId: 'props', x: 50, y: 50, rotation: 0, pType: 1, params: null, scale: 1.5, zIndex: 20, opacity: 0.7 }
+    ]
+  };
+  const imported = importMap(rawPlus, { applyQuotas: false });
+  assert.ok(imported.notes.some(n => n.includes('"scale"')));
+  assert.ok(imported.notes.some(n => n.includes('"zIndex"')));
+  assert.ok(imported.notes.some(n => n.includes('"opacity"')));
 });

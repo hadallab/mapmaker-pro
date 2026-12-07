@@ -1,6 +1,4 @@
-// Shared Edge Edit engine: detects coincident polygon vertices and shared edges
-// across adjacent polygons so moving vertices or inserting edge points keeps
-// seams flush with zero gaps while writing normal DPM polygons.
+// Coincident vertex and shared-edge lookup across adjacent polygons.
 
 import { KIND_BY_TYPE } from './layers.js';
 
@@ -24,12 +22,6 @@ function iterPolys(doc, filter) {
   return out;
 }
 
-/**
- * Given a list of seed vertex references `[{ obj, index }]`, finds all coincident
- * vertices on other eligible polygons within `tolerance` px.
- * Returns `{ map: Map<uid, Set<index>>, objects: Object[] }` containing ONLY
- * the peer vertices (excluding the exact `(obj.uid, index)` pairs already in seeds).
- */
 export function findCoincidentVertices(doc, seeds, {
   tolerance = DEFAULT_SHARED_EDGE_TOL,
   filter = null
@@ -71,11 +63,6 @@ export function findCoincidentVertices(doc, seeds, {
   return { map, objects: [...objByUid.values()] };
 }
 
-/**
- * Finds all edges on other eligible polygons that share both endpoints (in either
- * direction) with edge `edgeIndex -> (edgeIndex + 1) % n` of `obj`.
- * Returns `[{ obj, edgeIndex, insertIndex }]`.
- */
 export function findCoincidentEdges(doc, obj, edgeIndex, {
   tolerance = DEFAULT_SHARED_EDGE_TOL,
   filter = null
@@ -109,10 +96,6 @@ export function findCoincidentEdges(doc, obj, edgeIndex, {
   return matches;
 }
 
-/**
- * Returns all edges of `selectedObjs` that are shared with at least one other
- * eligible polygon in `doc` — used to highlight live seams on the canvas.
- */
 export function findSharedEdgesForObjects(doc, selectedObjs, {
   tolerance = DEFAULT_SHARED_EDGE_TOL,
   filter = null

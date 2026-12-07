@@ -109,8 +109,15 @@ export function collectPixelStack(ed, world, options = {}) {
       if (hitFn(obj)) hitsInLayer.push({ obj, index: i });
     }
     if (!hitsInLayer.length) continue;
-    if (layer.id === 'background-terrains' || layer.id === 'hide-spaces') {
+    if (layer.id === 'background-terrains') {
       hitsInLayer.sort((a, b) => (objectDrawZ(a.obj) - objectDrawZ(b.obj)) || (a.index - b.index));
+    } else if (layer.id === 'hide-spaces') {
+      if (ed?.state?.testerPreview) {
+        const isAboveOpaque = o => Boolean(catalog?.hideSpaceById?.get(o.hSType)?.above) && (o.opacity ?? 1) === 1;
+        hitsInLayer.sort((a, b) => (Number(isAboveOpaque(a.obj)) - Number(isAboveOpaque(b.obj))) || (a.index - b.index));
+      } else {
+        hitsInLayer.sort((a, b) => (objectDrawZ(a.obj) - objectDrawZ(b.obj)) || (a.index - b.index));
+      }
     }
     for (const { obj, index } of hitsInLayer) {
       const op = objectOpacity(obj);

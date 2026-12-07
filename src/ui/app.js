@@ -813,12 +813,26 @@ async function boot() {
   else {
     const recovery = await host.readRecovery();
     if (recovery && await dialogs.confirm('Recover unsaved work', 'Mapmaker Pro closed with unsaved changes. Restore the recovered map?', 'Restore')) {
-      editor.loadText(recovery, { name: 'Recovered.dpm' });
+      let dpmText = recovery;
+      let sidecar = null;
+      try {
+        const parsed = JSON.parse(recovery);
+        if (parsed && parsed.__mmpRecovery === 1 && typeof parsed.dpm === 'string') {
+          dpmText = parsed.dpm;
+          sidecar = parsed.sidecar || null;
+        }
+      } catch { /* legacy plain DPM recovery */ }
+      editor.loadText(dpmText, { name: 'Recovered.dpm', sidecar });
       editor.state.dirty = true;
       editor.emit('file');
     } else if (recovery) host.clearRecovery();
   }
-  setInterval(() => { if (editor.state.dirty) host.writeRecovery(serializeDpm(editor.doc)); }, 45000);
+  setInterval(() => {
+    if (!editor.state.dirty) return;
+    const dpm = serializeDpm(editor.doc);
+    const sidecar = editor.meta.toSidecar(dpm);
+    host.writeRecovery(JSON.stringify({ __mmpRecovery: 1, dpm, sidecar }));
+  }, 45000);
 }
 
 boot().catch(e => {
